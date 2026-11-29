@@ -1,11 +1,14 @@
 """Application configuration loaded from environment variables."""
 
 from functools import lru_cache
+import os
 from pathlib import Path
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+IS_VERCEL = bool(os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV"))
+DEFAULT_STORAGE_ROOT = Path("/tmp/gapfinder") if IS_VERCEL else (BASE_DIR / "storage")
 
 
 class Settings(BaseSettings):
@@ -19,15 +22,15 @@ class Settings(BaseSettings):
     algorithm: str = "HS256"
     access_token_expire_minutes: int = 60 * 24 * 7  # 7 days
 
-    database_url: str = f"sqlite:///{(BASE_DIR / 'storage' / 'study_app.db').as_posix()}"
-    chroma_db_path: str = str(BASE_DIR / "storage" / "chroma_db")
-    uploads_dir: str = str(BASE_DIR / "storage" / "uploads")
+    database_url: str = f"sqlite:///{(DEFAULT_STORAGE_ROOT / 'study_app.db').as_posix()}"
+    chroma_db_path: str = str(DEFAULT_STORAGE_ROOT / "chroma_db")
+    uploads_dir: str = str(DEFAULT_STORAGE_ROOT / "uploads")
 
     frontend_url: str = "http://localhost:5173"
     backend_url: str = "http://localhost:8000"
 
     max_upload_mb: int = 25
-    allow_local_embedding_fallback: bool = False
+    allow_local_embedding_fallback: bool = IS_VERCEL
 
     model_config = SettingsConfigDict(
         env_file=str(BASE_DIR / ".env"),

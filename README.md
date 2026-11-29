@@ -76,10 +76,11 @@ SECRET_KEY=replace_with_a_long_random_secret
 cd backend
 python -m venv venv
 .\venv\Scripts\activate
-pip install -r requirements.txt
+pip install -r requirements-local.txt
 cd ..
 python -m backend.seed_demo
 ```
+> **Deployment Note (Vercel / Serverless):** `backend/requirements.txt` intentionally excludes heavy local-only packages (`chromadb`/`onnxruntime`/`kubernetes` and `pytest`) so serverless bundles stay well under Vercel's 500 MB limit. When `chromadb` is not installed, `vector_store.py` automatically uses the built-in SQLite vector partition, and on Vercel (`VERCEL=1`) writable files are routed to `/tmp/gapfinder`. For local development with persistent ChromaDB and Pytest, install `backend/requirements-local.txt`.
 
 ### 3. Frontend Setup
 ```powershell

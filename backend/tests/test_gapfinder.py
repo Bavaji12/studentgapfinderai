@@ -399,3 +399,51 @@ def test_scoring_classification_and_priority():
     p_weak_low_freq = calculate_priority_score(0.2, 5, exam_frequency=0, max_exam_frequency=4)
     p_strong = calculate_priority_score(0.9, 5, exam_frequency=4, max_exam_frequency=4)
     assert p_weak_high_freq > p_weak_low_freq > p_strong
+
+
+def test_sqlite_vector_store_fallback_isolation(tmp_path: Path):
+    """Verify lightweight SQLite vector partition fallback (used in Vercel serverless) preserves isolation and retrieval."""
+    import backend.services.vector_store as vs
+
+    chunks_u1 = chunk_extracted_pages(
+        [ExtractedPage(page_number=3, text="Second Normal Form eliminates partial dependency.", section_heading="2NF")],
+        user_id=101,
+        document_id=1,
+        filename="dbms.pdf",
+        doc_type="study_material",
+    )
+    with patch.object(vs, "HAS_CHROMADB", False):
+        count, mode = vs.add_document_chunks(
+            user_id=101,
+            chunks=chunks_u1,
+            persist_path=str(tmp_path),
+            allow_fallback=True,
+        )
+        assert count == 1
+        assert mode == "local_dev_fallback"
+
+        res_u1, _ = vs.retrieve_relevant_chunks(
+            user_id=101,
+            query="partial dependency Second Normal Form",
+            top_k=3,
+            document_type="study_material",
+            persist_path=str(tmp_path),
+            allow_fallback=True,
+        )
+        assert len(res_u1) == 1
+        assert res_u1[0]["filename"] == "dbms.pdf"
+        assert res_u1[0]["page_number"] == 3
+
+        # User 202 must never see User 101's vectors
+        res_u2, _ = vs.retrieve_relevant_chunks(
+            user_id=202,
+            query="partial dependency Second Normal Form",
+            top_k=3,
+            document_type="study_material",
+            persist_path=str(tmp_path),
+            allow_fallback=True,
+        )
+        assert res_u2 == []
+
+        deleted = vs.delete_document_chunks(user_id=101, document_id=1, persist_path=str(tmp_path))
+        assert deleted == 1
