@@ -53,26 +53,32 @@ def embed_texts(texts: List[str], allow_fallback: bool | None = None) -> Tuple[L
         )
 
     client = genai.Client(api_key=settings.gemini_api_key)
+    embed_models = list(dict.fromkeys([settings.gemini_embedding_model, "gemini-embedding-001"]))
     all_embeddings: List[List[float]] = []
     batch_size = 50
 
     for i in range(0, len(texts), batch_size):
         batch = texts[i : i + batch_size]
         last_exc: Exception | None = None
-        for attempt in range(3):
-            try:
-                response = client.models.embed_content(
-                    model=settings.gemini_embedding_model,
-                    contents=batch,
-                )
-                for emb in response.embeddings:
-                    all_embeddings.append(list(emb.values))
-                last_exc = None
+        for emb_model in embed_models:
+            for attempt in range(3):
+                try:
+                    response = client.models.embed_content(
+                        model=emb_model,
+                        contents=batch,
+                    )
+                    for emb in response.embeddings:
+                        all_embeddings.append(list(emb.values))
+                    last_exc = None
+                    break
+                except Exception as exc:
+                    last_exc = exc
+                    if "404" in str(exc) or "NOT_FOUND" in str(exc):
+                        break
+                    if attempt < 2:
+                        time.sleep(1.5 * (attempt + 1))
+            if last_exc is None:
                 break
-            except Exception as exc:
-                last_exc = exc
-                if attempt < 2:
-                    time.sleep(1.5 * (attempt + 1))
 
         if last_exc is not None:
             if use_fallback:

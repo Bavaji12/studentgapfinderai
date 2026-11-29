@@ -133,6 +133,12 @@ def _extract_json_payload(raw_text: str) -> Any:
         raise AIGenerationError(f"AI model returned malformed JSON: {exc}") from exc
 
 
+def _candidate_generation_models(primary_model: str) -> List[str]:
+    """Return ordered list of generation models for graceful fallback on 404/503 spikes."""
+    candidates = [primary_model, "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash"]
+    return list(dict.fromkeys(m for m in candidates if m))
+
+
 def call_gemini_json(
     prompt: str,
     system_instruction: str = STRICT_RAG_SYSTEM_INSTRUCTION,
@@ -149,29 +155,32 @@ def call_gemini_json(
     client = genai.Client(api_key=settings.gemini_api_key)
     last_error: Optional[Exception] = None
 
-    for attempt in range(max_retries + 1):
-        try:
-            response = client.models.generate_content(
-                model=settings.gemini_model,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    system_instruction=system_instruction,
-                    temperature=temperature,
-                    response_mime_type="application/json",
-                ),
-            )
-            return _extract_json_payload(response.text or "")
-        except AIGenerationError:
-            raise
-        except Exception as exc:
-            msg = str(exc)
-            if "API_KEY_INVALID" in msg or "401" in msg or "403" in msg:
-                raise AIConfigurationError(
-                    "The configured GEMINI_API_KEY was rejected by Google Gemini API. Please verify your key in .env."
-                ) from exc
-            last_error = exc
-            if attempt < max_retries:
-                time.sleep(1.5 * (attempt + 1))
+    for model_name in _candidate_generation_models(settings.gemini_model):
+        for attempt in range(max_retries + 1):
+            try:
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(
+                        system_instruction=system_instruction,
+                        temperature=temperature,
+                        response_mime_type="application/json",
+                    ),
+                )
+                return _extract_json_payload(response.text or "")
+            except AIGenerationError:
+                raise
+            except Exception as exc:
+                msg = str(exc)
+                if "API_KEY_INVALID" in msg or "401" in msg or "403" in msg:
+                    raise AIConfigurationError(
+                        "The configured GEMINI_API_KEY was rejected by Google Gemini API. Please verify your key in .env."
+                    ) from exc
+                last_error = exc
+                if "404" in msg or "NOT_FOUND" in msg:
+                    break  # Try next fallback model immediately
+                if attempt < max_retries:
+                    time.sleep(1.5 * (attempt + 1))
 
     raise AIGenerationError(f"Gemini API call failed after retries: {last_error}")
 
@@ -192,30 +201,33 @@ def call_gemini_text(
     client = genai.Client(api_key=settings.gemini_api_key)
     last_error: Optional[Exception] = None
 
-    for attempt in range(max_retries + 1):
-        try:
-            response = client.models.generate_content(
-                model=settings.gemini_model,
-                contents=prompt,
-                config=types.GenerateContentConfig(
-                    system_instruction=system_instruction,
-                    temperature=temperature,
-                ),
-            )
-            text = (response.text or "").strip()
-            if not text:
-                raise AIGenerationError("Gemini returned an empty response.")
-            return text
-        except AIGenerationError:
-            raise
-        except Exception as exc:
-            msg = str(exc)
-            if "API_KEY_INVALID" in msg or "401" in msg or "403" in msg:
-                raise AIConfigurationError(
-                    "The configured GEMINI_API_KEY was rejected by Google Gemini API. Please verify your key in .env."
-                ) from exc
-            last_error = exc
-            if attempt < max_retries:
-                time.sleep(1.5 * (attempt + 1))
+    for model_name in _candidate_generation_models(settings.gemini_model):
+        for attempt in range(max_retries + 1):
+            try:
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=prompt,
+                    config=types.GenerateContentConfig(
+                        system_instruction=system_instruction,
+                        temperature=temperature,
+                    ),
+                )
+                text = (response.text or "").strip()
+                if not text:
+                    raise AIGenerationError("Gemini returned an empty response.")
+                return text
+            except AIGenerationError:
+                raise
+            except Exception as exc:
+                msg = str(exc)
+                if "API_KEY_INVALID" in msg or "401" in msg or "403" in msg:
+                    raise AIConfigurationError(
+                        "The configured GEMINI_API_KEY was rejected by Google Gemini API. Please verify your key in .env."
+                    ) from exc
+                last_error = exc
+                if "404" in msg or "NOT_FOUND" in msg:
+                    break
+                if attempt < max_retries:
+                    time.sleep(1.5 * (attempt + 1))
 
     raise AIGenerationError(f"Gemini API call failed after retries: {last_error}")
