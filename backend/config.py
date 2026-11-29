@@ -36,7 +36,7 @@ class Settings(BaseSettings):
     """Centralized configuration for GapFinder AI."""
 
     gemini_api_key: str = ""
-    gemini_model: str = "gemini-3.8-flash"
+    gemini_model: str = "gemini-3.7-flash"
     gemini_embedding_model: str = "gemini-embedding-001"
 
     secret_key: str = "dev-insecure-change-me-in-production-32chars"

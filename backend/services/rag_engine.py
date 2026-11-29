@@ -135,7 +135,7 @@ def _extract_json_payload(raw_text: str) -> Any:
 
 def _candidate_generation_models(primary_model: str) -> List[str]:
     """Return ordered list of generation models for graceful fallback on 404/503 spikes."""
-    candidates = [primary_model, "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash"]
+    candidates = [primary_model, "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.8-flash", "gemini-3.5-flash"]
     return list(dict.fromkeys(m for m in candidates if m))
 
 
@@ -143,7 +143,7 @@ def call_gemini_json(
     prompt: str,
     system_instruction: str = STRICT_RAG_SYSTEM_INSTRUCTION,
     temperature: float = 0.2,
-    max_retries: int = 2,
+    max_retries: int = 1,
 ) -> Any:
     """STAGE B helper: Invoke Gemini with structured JSON output and retry handling."""
     settings = get_settings()
@@ -189,7 +189,7 @@ def call_gemini_text(
     prompt: str,
     system_instruction: str = STRICT_RAG_SYSTEM_INSTRUCTION,
     temperature: float = 0.2,
-    max_retries: int = 2,
+    max_retries: int = 1,
 ) -> str:
     """STAGE B helper: Invoke Gemini for grounded plain-text/markdown responses."""
     settings = get_settings()
