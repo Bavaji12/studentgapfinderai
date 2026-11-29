@@ -7,8 +7,29 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 BASE_DIR = Path(__file__).resolve().parent.parent
-IS_VERCEL = bool(os.environ.get("VERCEL") or os.environ.get("VERCEL_ENV"))
-DEFAULT_STORAGE_ROOT = Path("/tmp/gapfinder") if IS_VERCEL else (BASE_DIR / "storage")
+
+
+def _is_writable_dir(path: Path) -> bool:
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+        probe = path / ".write_probe"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink(missing_ok=True)
+        return True
+    except OSError:
+        return False
+
+
+IS_SERVERLESS = bool(
+    os.environ.get("VERCEL")
+    or os.environ.get("VERCEL_ENV")
+    or os.environ.get("VERCEL_URL")
+    or os.environ.get("AWS_LAMBDA_FUNCTION_NAME")
+)
+if not IS_SERVERLESS:
+    IS_SERVERLESS = not _is_writable_dir(BASE_DIR / "storage")
+
+DEFAULT_STORAGE_ROOT = Path("/tmp/gapfinder") if IS_SERVERLESS else (BASE_DIR / "storage")
 
 
 class Settings(BaseSettings):
@@ -30,7 +51,7 @@ class Settings(BaseSettings):
     backend_url: str = "http://localhost:8000"
 
     max_upload_mb: int = 25
-    allow_local_embedding_fallback: bool = IS_VERCEL
+    allow_local_embedding_fallback: bool = IS_SERVERLESS
 
     model_config = SettingsConfigDict(
         env_file=str(BASE_DIR / ".env"),
@@ -48,6 +69,9 @@ class Settings(BaseSettings):
 def get_settings() -> Settings:
     """Return cached application settings."""
     settings = Settings()
-    Path(settings.uploads_dir).mkdir(parents=True, exist_ok=True)
-    Path(settings.chroma_db_path).mkdir(parents=True, exist_ok=True)
+    for target in (settings.uploads_dir, settings.chroma_db_path):
+        try:
+            Path(target).mkdir(parents=True, exist_ok=True)
+        except OSError:
+            pass
     return settings

@@ -1,13 +1,21 @@
 """FastAPI application entrypoint for GapFinder AI."""
 
 from contextlib import asynccontextmanager
-from fastapi import Depends, FastAPI, HTTPException, status
+from pathlib import Path
+import sys
+import threading
+
+# Ensure repository root is importable when invoked from inside backend/ (e.g., Vercel)
+_REPO_ROOT = str(Path(__file__).resolve().parent.parent)
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
+from fastapi import Depends, FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 
 from backend import database as db_module
 from backend.config import get_settings
-from backend.database import init_db
 from backend.dependencies import get_current_user, get_db
 from backend.models import User
 from backend.routers import (
@@ -27,14 +35,32 @@ from backend.services.rag_engine import retrieve_topic_context
 from backend.services.vector_store import get_user_collection
 
 
+_init_lock = threading.Lock()
+_initialized_db_url: str | None = None
+
+
+def ensure_initialized() -> None:
+    """Idempotently create database tables and seed demo user/data."""
+    global _initialized_db_url
+    current_url = str(db_module.engine.url)
+    if _initialized_db_url == current_url:
+        return
+    with _init_lock:
+        if _initialized_db_url == current_url:
+            return
+        import backend.models  # noqa: F401
+        db_module.Base.metadata.create_all(bind=db_module.engine)
+        db = db_module.SessionLocal()
+        try:
+            seed_demo_data(db)
+        finally:
+            db.close()
+        _initialized_db_url = current_url
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    init_db()
-    db = db_module.SessionLocal()
-    try:
-        seed_demo_data(db)
-    finally:
-        db.close()
+    ensure_initialized()
     yield
 
 
@@ -46,6 +72,15 @@ app = FastAPI(
     version="1.0.0",
     lifespan=lifespan,
 )
+
+
+@app.middleware("http")
+async def _ensure_ready_middleware(request: Request, call_next):
+    # Guarantees DB tables + demo data exist even if serverless adapter skips lifespan
+    if _initialized_db_url != str(db_module.engine.url):
+        ensure_initialized()
+    return await call_next(request)
+
 
 allowed_origins = list(
     {
@@ -72,6 +107,17 @@ app.include_router(diagnosis_routes.router)
 app.include_router(revision_routes.router)
 app.include_router(tutor_routes.router)
 app.include_router(dashboard_routes.router)
+
+
+@app.get("/", tags=["System"])
+def root():
+    """Root API status endpoint."""
+    return {
+        "app": "GapFinder AI",
+        "status": "ok",
+        "docs": "/docs",
+        "health": "/api/health",
+    }
 
 
 @app.get("/api/health", tags=["System"])
@@ -119,7 +165,7 @@ def rag_health(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Report ChromaDB collection health and Gemini configuration status for the authenticated user."""
+    """Report vector store health and Gemini configuration status for the authenticated user."""
     collection = get_user_collection(current_user.id)
     return {
         "status": "ok",
