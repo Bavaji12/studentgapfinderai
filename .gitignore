@@ -1,0 +1,35 @@
+# Environments & secrets
+.env
+.env.local
+*.env
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+venv/
+.venv/
+.pytest_cache/
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Storage / Runtime Data
+storage/uploads/*
+!storage/uploads/.gitkeep
+storage/chroma_db/*
+!storage/chroma_db/.gitkeep
+storage/study_app.db
+storage/study_app.db-*
+*.db
+*.sqlite
+
+# Logs & IDE
+*.log
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+!.env.example
