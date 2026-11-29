@@ -1,4 +1,4 @@
-#Live Link:https://studentgapfinderai-frontend.vercel.app/
+#Live Link: https://studentgapfinderai-frontend.vercel.app/
 # GapFinder AI – Find What the Student Doesn't Know
 
 > **"Study smarter. Discover your gaps. Improve your score."**
